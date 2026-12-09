@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:postgres/postgres.dart';
 
 void main() {
@@ -21,6 +24,7 @@ class GsbData {
   static String visiteurMdp = "secret";
   static String visiteurId = "a17";
   static String ficheEtat = "CR";
+  static bool aDesModifsLocales = false;
 
   static void reset() {
     km = 0;
@@ -32,7 +36,9 @@ class GsbData {
     visiteurMdp = "";
     visiteurId = "";
     ficheEtat = "CR";
+    aDesModifsLocales = false;
     carteGriseNom = null;
+    carteGriseData = null;
     carteGriseVehicule = "Non renseigné";
     baremeKm = 0.52;
     horsForfaitList = [];
@@ -40,6 +46,7 @@ class GsbData {
 
   // Carte grise raccordée au compte (pour le calcul des frais kilométriques)
   static String? carteGriseNom = "carte_grise_peugeot_208.pdf";
+  static String? carteGriseData;
   static String carteGriseVehicule = "Peugeot 208 - 4CV Essence";
   static String carteGriseImmat = "AB-123-CD";
   static double baremeKm = 0.52; // Taux fiscal 4CV
@@ -203,7 +210,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
 
       final hfRes = await conn.execute(
-        Sql.named("SELECT id, EXTRACT(DAY FROM date)::int, montant, libelle, justificatif_url, COALESCE(statut, 'EN_ATTENTE') FROM lignefraishorsforfait WHERE idvisiteur = @id AND mois = @mois ORDER BY id"),
+        Sql.named("SELECT id, EXTRACT(DAY FROM date)::int, montant, libelle, justificatif_url, COALESCE(statut, 'EN_ATTENTE'), justificatif_data FROM lignefraishorsforfait WHERE idvisiteur = @id AND mois = @mois ORDER BY id"),
         parameters: {'id': idVisiteur, 'mois': mois},
       );
       for (final h in hfRes) {
@@ -215,6 +222,7 @@ class _LoginScreenState extends State<LoginScreen> {
           'libelle': h[3].toString(),
           'justificatif': (justif != null && justif.isNotEmpty) ? justif : null,
           'statut': (h[5] as String).trim(),
+          'justificatif_data': h[6] as String?,
         });
       }
 
@@ -398,17 +406,17 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                "${GsbData.visiteurNom} (${GsbData.carteGriseVehicule})",
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              const Text(
+                                "Ma Carte Grise",
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                               ),
                               const SizedBox(height: 3),
                               Text(
                                 aCarteGrise
-                                    ? "Carte grise : ${GsbData.carteGriseNom} (Validée BDD)"
-                                    : "Carte grise manquante - Cliquez pour l'ajouter",
+                                    ? "Enregistrée : ${GsbData.carteGriseNom}"
+                                    : "Téléverser ma carte grise",
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12,
                                   color: aCarteGrise ? const Color(0xFF29B6F6) : Colors.amberAccent,
                                 ),
                                 overflow: TextOverflow.ellipsis,
@@ -587,75 +595,39 @@ class _MonthYearPickerWidgetState extends State<MonthYearPickerWidget> {
 }
 
 // -------------------------------------------------------------
-// DIALOGUE UNIVERSEL DE SÉLECTION / MODIFICATION DE DOCUMENT
+// SÉLECTEUR DE FICHIER RÉEL (PDF / JPG / PNG) SUR LE TÉLÉPHONE
 // -------------------------------------------------------------
-Future<String?> showDocumentPickerDialog({
-  required BuildContext context,
-  required String title,
-  required List<String> suggestions,
-}) async {
-  final TextEditingController customCtrl = TextEditingController();
-  return showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: const Color(0xFF222222),
-      title: Row(
-        children: [
-          const Icon(Icons.upload_file, color: Color(0xFF29B6F6)),
-          const SizedBox(width: 10),
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
-        ],
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              "Sélectionnez un fichier ou renseignez un nom de document (PDF / JPG / PNG) :",
-              style: TextStyle(fontSize: 13, color: Colors.white70),
-            ),
-            const SizedBox(height: 12),
-            ...suggestions.map((filename) {
-              final isPdf = filename.toLowerCase().endsWith('.pdf');
-              return ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(isPdf ? Icons.picture_as_pdf : Icons.image, color: isPdf ? Colors.redAccent : Colors.amberAccent),
-                title: Text(filename, style: const TextStyle(fontSize: 13)),
-                trailing: const Icon(Icons.check_circle_outline, color: Colors.greenAccent, size: 18),
-                onTap: () => Navigator.pop(ctx, filename),
-              );
-            }),
-            const Divider(color: Colors.white24, height: 18),
-            TextField(
-              controller: customCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Ou saisir un nom de fichier personnalisé',
-                hintText: 'mon_document.pdf',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.attach_file),
-                isDense: true,
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0055A5), foregroundColor: Colors.white),
-          onPressed: () {
-            final custom = customCtrl.text.trim();
-            if (custom.isNotEmpty) {
-              Navigator.pop(ctx, custom);
-            }
-          },
-          child: const Text('Confirmer'),
-        ),
-      ],
-    ),
-  );
+Future<Map<String, String>?> pickRealDocument(BuildContext context) async {
+  try {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+    );
+
+    if (files.isEmpty) return null;
+
+    final file = files.first;
+    if (file.path == null) {
+      throw Exception("Impossible de lire le fichier sélectionné.");
+    }
+    final bytes = await File(file.path!).readAsBytes();
+
+    if (bytes.length > 5 * 1024 * 1024) {
+      throw Exception("Le fichier dépasse la taille maximale de 5 Mo.");
+    }
+
+    return {
+      'name': file.name,
+      'data': base64Encode(bytes),
+    };
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erreur de téléversement : $e'), backgroundColor: Colors.redAccent),
+      );
+    }
+    return null;
+  }
 }
 
 // -------------------------------------------------------------
@@ -670,42 +642,91 @@ class CarteGriseScreen extends StatefulWidget {
 
 class _CarteGriseScreenState extends State<CarteGriseScreen> {
   String? documentNom = GsbData.carteGriseNom;
+  bool isUploading = false;
 
   void modifierCarteGrise() async {
-    final selection = await showDocumentPickerDialog(
-      context: context,
-      title: 'Téléverser ma Carte Grise',
-      suggestions: [
-        'carte_grise_peugeot_208.pdf',
-        'carte_grise_renault_clio_4cv.jpg',
-        'scan_carte_grise_visiteur_a17.pdf',
-      ],
-    );
+    final picked = await pickRealDocument(context);
+    if (picked == null) return;
 
-    if (selection != null) {
+    setState(() => isUploading = true);
+    try {
+      final conn = await Connection.open(
+        Endpoint(
+          host: 'db.vwjbahcpsxetfsmxmqur.supabase.co',
+          database: 'postgres',
+          username: 'postgres',
+          password: 'U6JdTXs8pgC8spfX',
+        ),
+        settings: const ConnectionSettings(sslMode: SslMode.require),
+      );
+
+      await conn.execute(
+        Sql.named('UPDATE visiteur SET carte_grise_url = @cg, carte_grise_data = @data WHERE id = @id'),
+        parameters: {
+          'cg': picked['name'],
+          'data': picked['data'],
+          'id': GsbData.visiteurId,
+        },
+      );
+      await conn.close();
+
+      if (!mounted) return;
       setState(() {
-        documentNom = selection;
-        GsbData.carteGriseNom = selection;
+        documentNom = picked['name'];
+        GsbData.carteGriseNom = picked['name'];
+        GsbData.carteGriseData = picked['data'];
+        isUploading = false;
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Carte grise mise à jour pour le compte ${GsbData.visiteurLogin} : $selection'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Carte grise téléversée : ${picked['name']}'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isUploading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erreur de téléversement : $e'), backgroundColor: Colors.redAccent),
+      );
     }
   }
 
-  void supprimerCarteGrise() {
-    setState(() {
-      documentNom = null;
-      GsbData.carteGriseNom = null;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Carte grise retirée de votre compte.'), backgroundColor: Colors.orange),
-    );
+  void supprimerCarteGrise() async {
+    setState(() => isUploading = true);
+    try {
+      final conn = await Connection.open(
+        Endpoint(
+          host: 'db.vwjbahcpsxetfsmxmqur.supabase.co',
+          database: 'postgres',
+          username: 'postgres',
+          password: 'U6JdTXs8pgC8spfX',
+        ),
+        settings: const ConnectionSettings(sslMode: SslMode.require),
+      );
+      await conn.execute(
+        Sql.named('UPDATE visiteur SET carte_grise_url = NULL, carte_grise_data = NULL WHERE id = @id'),
+        parameters: {'id': GsbData.visiteurId},
+      );
+      await conn.close();
+
+      if (!mounted) return;
+      setState(() {
+        documentNom = null;
+        GsbData.carteGriseNom = null;
+        GsbData.carteGriseData = null;
+        isUploading = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Carte grise retirée de votre compte.'), backgroundColor: Colors.orange),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => isUploading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erreur de suppression : $e'), backgroundColor: Colors.redAccent),
+      );
+    }
   }
 
   @override
@@ -798,7 +819,7 @@ class _CarteGriseScreenState extends State<CarteGriseScreen> {
                               ),
                               const SizedBox(height: 2),
                               const Text(
-                                "Statut : Synchronisé sur la BDD Supabase",
+                                "Enregistrée",
                                 style: TextStyle(color: Colors.greenAccent, fontSize: 11, fontWeight: FontWeight.w600),
                               ),
                             ],
@@ -820,7 +841,7 @@ class _CarteGriseScreenState extends State<CarteGriseScreen> {
                           side: const BorderSide(color: Color(0xFF29B6F6)),
                         ),
                         icon: const Icon(Icons.sync_alt, size: 18),
-                        label: const Text('Remplacer par un autre document (si erreur)'),
+                        label: const Text('Choisir un autre document'),
                         onPressed: modifierCarteGrise,
                       ),
                     ),
@@ -843,7 +864,7 @@ class _CarteGriseScreenState extends State<CarteGriseScreen> {
                         SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            "Aucune carte grise n'est rattachée à votre compte pour le moment.",
+                            "Aucune carte grise enregistrée.",
                             style: TextStyle(fontSize: 12, color: Colors.white70),
                           ),
                         ),
@@ -855,7 +876,7 @@ class _CarteGriseScreenState extends State<CarteGriseScreen> {
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF28A745), foregroundColor: Colors.white),
                         icon: const Icon(Icons.upload_file),
-                        label: const Text('Téléverser ma carte grise (PDF / Image)'),
+                        label: const Text('Téléverser ma carte grise'),
                         onPressed: modifierCarteGrise,
                       ),
                     ),
@@ -895,12 +916,54 @@ class _KmScreenState extends State<KmScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bool aCarteGrise = GsbData.carteGriseNom != null;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Frais Kilométriques')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
+            if (!aCarteGrise) ...[
+              Container(
+                padding: const EdgeInsets.all(14),
+                margin: const EdgeInsets.only(bottom: 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2D1E12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.orangeAccent),
+                ),
+                child: Column(
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.warning_amber, color: Colors.orangeAccent),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            "Carte grise requise : vous devez téléverser votre carte grise pour déclarer des frais kilométriques.",
+                            style: TextStyle(fontSize: 13, color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregroundColor: Colors.white),
+                        icon: const Icon(Icons.upload_file),
+                        label: const Text('Téléverser ma carte grise'),
+                        onPressed: () async {
+                          await Navigator.push(context, MaterialPageRoute(builder: (_) => const CarteGriseScreen()));
+                          setState(() {});
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const Icon(Icons.directions_car, size: 60, color: Color(0xFF0055A5)),
             const SizedBox(height: 15),
             const MonthYearPickerWidget(),
@@ -909,10 +972,10 @@ class _KmScreenState extends State<KmScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 const Text('Km', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                const SizedBox(width: 20),
+                const SizedBox(width: 18),
                 Container(
-                  width: 110,
-                  height: 48,
+                  width: 130,
+                  height: 50,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: const Color(0xFF2A2A2A),
@@ -922,25 +985,48 @@ class _KmScreenState extends State<KmScreen> {
                   // CHAMP SÉCURISÉ : LECTURE SEULE (PAS DE CLAVIER)
                   child: Text(
                     '$quantite',
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.amberAccent),
+                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.amberAccent),
                   ),
                 ),
-                const SizedBox(width: 15),
-                Column(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.add_box, size: 34, color: Colors.greenAccent),
-                      onPressed: () => setState(() => quantite += 10),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.indeterminate_check_box, size: 34, color: Colors.redAccent),
-                      onPressed: () {
-                        if (quantite >= 10) setState(() => quantite -= 10);
-                      },
-                    ),
-                  ],
-                ),
               ],
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [1, 10, 100].map((pas) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green.shade800,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(74, 42),
+                    ),
+                    onPressed: () => setState(() => quantite += pas),
+                    child: Text('+$pas', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [1, 10, 100].map((pas) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.red.shade800,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(74, 42),
+                    ),
+                    onPressed: () {
+                      if (quantite >= pas) setState(() => quantite -= pas);
+                    },
+                    child: Text('-$pas', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  ),
+                );
+              }).toList(),
             ),
             const SizedBox(height: 20),
             SizedBox(
@@ -953,6 +1039,15 @@ class _KmScreenState extends State<KmScreen> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 ),
                 onPressed: () {
+                  if (GsbData.carteGriseNom == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Impossible : veuillez d\'abord téléverser votre carte grise.'),
+                        backgroundColor: Colors.redAccent,
+                      ),
+                    );
+                    return;
+                  }
                   GsbData.km = quantite;
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Quantité de kilomètres enregistrée !'), backgroundColor: Colors.green),
@@ -1148,22 +1243,14 @@ class _HorsForfaitSaisieScreenState extends State<HorsForfaitSaisieScreen> {
   final TextEditingController montantCtrl = TextEditingController();
   final TextEditingController libelleCtrl = TextEditingController();
   String? justificatifNom;
+  String? justificatifData;
 
   void choisirJustificatif() async {
-    final selection = await showDocumentPickerDialog(
-      context: context,
-      title: 'Pièce justificative de la dépense',
-      suggestions: [
-        'facture_restaurant_midi.pdf',
-        'ticket_peage_autoroute.jpg',
-        'recu_materiel_medical.png',
-        'quittance_parking.pdf',
-      ],
-    );
-
-    if (selection != null) {
+    final picked = await pickRealDocument(context);
+    if (picked != null) {
       setState(() {
-        justificatifNom = selection;
+        justificatifNom = picked['name'];
+        justificatifData = picked['data'];
       });
     }
   }
@@ -1258,22 +1345,17 @@ class _HorsForfaitSaisieScreenState extends State<HorsForfaitSaisieScreen> {
                     TextButton.icon(
                       style: TextButton.styleFrom(foregroundColor: const Color(0xFF29B6F6)),
                       icon: const Icon(Icons.sync_alt, size: 16),
-                      label: const Text('Remplacer le document (si erreur de fichier)', style: TextStyle(fontSize: 12)),
+                      label: const Text('Choisir un autre document', style: TextStyle(fontSize: 12)),
                       onPressed: choisirJustificatif,
                     ),
                   ] else ...[
-                    const Text(
-                      "Facultatif : joignez une photo ou un scan pour le service comptable.",
-                      style: TextStyle(fontSize: 12, color: Colors.white54),
-                    ),
-                    const SizedBox(height: 10),
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF29B6F6),
                         side: const BorderSide(color: Color(0xFF29B6F6)),
                       ),
                       icon: const Icon(Icons.add_photo_alternate, size: 20),
-                      label: const Text('Joindre une facture ou ticket (PDF / Image)'),
+                      label: const Text('Joindre une facture'),
                       onPressed: choisirJustificatif,
                     ),
                   ],
@@ -1308,10 +1390,15 @@ class _HorsForfaitSaisieScreenState extends State<HorsForfaitSaisieScreen> {
                     'montant': montant,
                     'libelle': libelle,
                     'justificatif': justificatifNom,
+                    'justificatif_data': justificatifData,
                   });
+                  GsbData.aDesModifsLocales = true;
                   montantCtrl.clear();
                   libelleCtrl.clear();
-                  setState(() => justificatifNom = null);
+                  setState(() {
+                    justificatifNom = null;
+                    justificatifData = null;
+                  });
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Frais hors forfait ajouté avec succès !'), backgroundColor: Colors.green),
                   );
@@ -1347,7 +1434,15 @@ class _HorsForfaitRecapScreenState extends State<HorsForfaitRecapScreen> {
     {'code': '202608', 'label': 'Août 2026'},
   ];
 
-  Future<void> chargerMoisSupabase(String mois) async {
+  @override
+  void initState() {
+    super.initState();
+    if (!GsbData.aDesModifsLocales && GsbData.visiteurId.isNotEmpty) {
+      chargerMoisSupabase(moisSelectionne, silent: true);
+    }
+  }
+
+  Future<void> chargerMoisSupabase(String mois, {bool silent = false}) async {
     setState(() {
       isLoading = true;
       moisSelectionne = mois;
@@ -1372,7 +1467,7 @@ class _HorsForfaitRecapScreenState extends State<HorsForfaitRecapScreen> {
       final String nouvelEtat = ficheRes.isNotEmpty ? (ficheRes.first[0] as String).trim() : 'CR';
 
       final hfRes = await conn.execute(
-        Sql.named("SELECT id, EXTRACT(DAY FROM date)::int, montant, libelle, justificatif_url, COALESCE(statut, 'EN_ATTENTE') FROM lignefraishorsforfait WHERE idvisiteur = @id AND mois = @mois ORDER BY id"),
+        Sql.named("SELECT id, EXTRACT(DAY FROM date)::int, montant, libelle, justificatif_url, COALESCE(statut, 'EN_ATTENTE'), justificatif_data FROM lignefraishorsforfait WHERE idvisiteur = @id AND mois = @mois ORDER BY id"),
         parameters: {'id': GsbData.visiteurId, 'mois': mois},
       );
 
@@ -1386,6 +1481,7 @@ class _HorsForfaitRecapScreenState extends State<HorsForfaitRecapScreen> {
           'libelle': h[3].toString(),
           'justificatif': (justif != null && justif.isNotEmpty) ? justif : null,
           'statut': (h[5] as String).trim(),
+          'justificatif_data': h[6] as String?,
         });
       }
 
@@ -1401,9 +1497,11 @@ class _HorsForfaitRecapScreenState extends State<HorsForfaitRecapScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Impossible d\'actualiser : $e'), backgroundColor: Colors.redAccent),
-      );
+      if (!silent) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Impossible d\'actualiser : $e'), backgroundColor: Colors.redAccent),
+        );
+      }
     }
   }
 
@@ -1460,23 +1558,17 @@ class _HorsForfaitRecapScreenState extends State<HorsForfaitRecapScreen> {
 
   void modifierJustificatif(int index) async {
     final item = GsbData.horsForfaitList[index];
-    final selection = await showDocumentPickerDialog(
-      context: context,
-      title: 'Modifier le justificatif de dépense',
-      suggestions: [
-        'facture_rectifiee.pdf',
-        'nouveau_ticket_caisse.jpg',
-        'recu_officiel.pdf',
-      ],
-    );
+    final picked = await pickRealDocument(context);
 
-    if (selection != null) {
+    if (picked != null) {
       setState(() {
-        item['justificatif'] = selection;
+        item['justificatif'] = picked['name'];
+        item['justificatif_data'] = picked['data'];
+        GsbData.aDesModifsLocales = true;
       });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Justificatif mis à jour : $selection'), backgroundColor: Colors.green),
+          SnackBar(content: Text('Justificatif mis à jour : ${picked['name']}'), backgroundColor: Colors.green),
         );
       }
     }
@@ -1541,6 +1633,7 @@ class _HorsForfaitRecapScreenState extends State<HorsForfaitRecapScreen> {
                         final String libelle = item['libelle'].toString();
                         final bool estRefuse = libelle.startsWith('REFUSE :') || (item['statut'] == 'REFUSE');
                         final bool estValide = !estRefuse && (etatFiche == 'VA' || etatFiche == 'RB');
+                        final bool estVerrouille = (etatFiche == 'VA' || etatFiche == 'RB' || estRefuse);
 
                         return Card(
                           color: const Color(0xFF222222),
@@ -1597,7 +1690,7 @@ class _HorsForfaitRecapScreenState extends State<HorsForfaitRecapScreen> {
                                   ),
                                   const SizedBox(height: 6),
                                   InkWell(
-                                    onTap: () => modifierJustificatif(index),
+                                    onTap: estVerrouille ? null : () => modifierJustificatif(index),
                                     borderRadius: BorderRadius.circular(4),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1617,7 +1710,7 @@ class _HorsForfaitRecapScreenState extends State<HorsForfaitRecapScreen> {
                                           const SizedBox(width: 5),
                                           Flexible(
                                             child: Text(
-                                              justif ?? 'Ajouter un justificatif 📎',
+                                              justif ?? (estVerrouille ? 'Aucun justificatif' : 'Ajouter un justificatif 📎'),
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 color: justif != null ? const Color(0xFF29B6F6) : Colors.white60,
@@ -1626,43 +1719,50 @@ class _HorsForfaitRecapScreenState extends State<HorsForfaitRecapScreen> {
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                           ),
-                                          const SizedBox(width: 4),
-                                          const Icon(Icons.edit, size: 12, color: Colors.white38),
+                                          if (!estVerrouille) ...[
+                                            const SizedBox(width: 4),
+                                            const Icon(Icons.edit, size: 12, color: Colors.white38),
+                                          ],
                                         ],
                                       ),
                                     ),
                                   ),
                                 ],
                               ),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.cancel, color: Colors.redAccent, size: 28),
-                                tooltip: 'Supprimer ce frais',
-                                onPressed: () {
-                                  showDialog(
-                                    context: context,
-                                    builder: (ctx) => AlertDialog(
-                                      backgroundColor: const Color(0xFF222222),
-                                      title: const Text('Suppression'),
-                                      content: Text('Voulez-vous vraiment supprimer "${item['libelle']}" ?'),
-                                      actions: [
-                                        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-                                        TextButton(
-                                          onPressed: () {
-                                            setState(() {
-                                              GsbData.horsForfaitList.removeAt(index);
-                                            });
-                                            Navigator.pop(ctx);
-                                            ScaffoldMessenger.of(context).showSnackBar(
-                                              const SnackBar(content: Text('Frais supprimé.'), backgroundColor: Colors.orange),
-                                            );
-                                          },
-                                          child: const Text('Supprimer', style: TextStyle(color: Colors.redAccent)),
-                                        ),
-                                      ],
+                              trailing: estVerrouille
+                                  ? const Tooltip(
+                                      message: 'Fiche validée / verrouillée',
+                                      child: Icon(Icons.lock_outline, color: Colors.white38, size: 24),
+                                    )
+                                  : IconButton(
+                                      icon: const Icon(Icons.cancel, color: Colors.redAccent, size: 28),
+                                      tooltip: 'Supprimer ce frais',
+                                      onPressed: () {
+                                        showDialog(
+                                          context: context,
+                                          builder: (ctx) => AlertDialog(
+                                            backgroundColor: const Color(0xFF222222),
+                                            title: const Text('Suppression'),
+                                            content: Text('Voulez-vous vraiment supprimer "${item['libelle']}" ?'),
+                                            actions: [
+                                              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+                                              TextButton(
+                                                onPressed: () {
+                                                  setState(() {
+                                                    GsbData.horsForfaitList.removeAt(index);
+                                                  });
+                                                  Navigator.pop(ctx);
+                                                  ScaffoldMessenger.of(context).showSnackBar(
+                                                    const SnackBar(content: Text('Frais supprimé.'), backgroundColor: Colors.orange),
+                                                  );
+                                                },
+                                                child: const Text('Supprimer', style: TextStyle(color: Colors.redAccent)),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      },
                                     ),
-                                  );
-                                },
-                              ),
                             ),
                           ),
                         );
@@ -1751,8 +1851,8 @@ class _SyncScreenState extends State<SyncScreen> {
       // 4. Mise à jour de la carte grise rattachée au compte visiteur
       if (GsbData.carteGriseNom != null) {
         await conn.execute(
-          Sql.named('UPDATE visiteur SET carte_grise_url = @cg WHERE id = @id'),
-          parameters: {'cg': GsbData.carteGriseNom, 'id': idVisiteur},
+          Sql.named('UPDATE visiteur SET carte_grise_url = @cg, carte_grise_data = COALESCE(@cgdata, carte_grise_data) WHERE id = @id'),
+          parameters: {'cg': GsbData.carteGriseNom, 'cgdata': GsbData.carteGriseData, 'id': idVisiteur},
         );
       }
 
@@ -1808,8 +1908,8 @@ class _SyncScreenState extends State<SyncScreen> {
         final String dateStr = "${now.year}-${now.month.toString().padLeft(2, '0')}-${jour.toString().padLeft(2, '0')}";
         await conn.execute(
           Sql.named('''
-            INSERT INTO lignefraishorsforfait (idvisiteur, mois, libelle, date, montant, justificatif_url, statut)
-            VALUES (@id, @mois, @libelle, @date::date, @montant, @justif, 'EN_ATTENTE')
+            INSERT INTO lignefraishorsforfait (idvisiteur, mois, libelle, date, montant, justificatif_url, justificatif_data, statut)
+            VALUES (@id, @mois, @libelle, @date::date, @montant, @justif, @jdata, 'EN_ATTENTE')
           '''),
           parameters: {
             'id': idVisiteur,
@@ -1818,6 +1918,7 @@ class _SyncScreenState extends State<SyncScreen> {
             'date': dateStr,
             'montant': item['montant'],
             'justif': item['justificatif'] ?? '',
+            'jdata': item['justificatif_data'],
           },
         );
       }
@@ -1827,6 +1928,7 @@ class _SyncScreenState extends State<SyncScreen> {
       GsbData.visiteurNom = nomComplet;
       GsbData.visiteurLogin = login;
       GsbData.visiteurId = idVisiteur;
+      GsbData.aDesModifsLocales = false;
 
       if (!mounted) return;
       setState(() => isLoading = false);

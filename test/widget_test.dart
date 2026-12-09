@@ -12,6 +12,7 @@ void main() {
   });
 
   testWidgets('Test ecran Recapitulatif Hors Forfait', (WidgetTester tester) async {
+    GsbData.aDesModifsLocales = true;
     await tester.pumpWidget(const MaterialApp(home: HorsForfaitRecapScreen()));
 
     expect(find.text('Récapitulatif Hors Forfait'), findsOneWidget);
