@@ -8,17 +8,12 @@ void main() {
   runApp(const GsbApp());
 }
 
-// -------------------------------------------------------------
-// DONNÉES EN MÉMOIRE LOCALE (COMPTE VISITEUR & DÉPENSES)
-// -------------------------------------------------------------
 class GsbData {
-  // Forfaits mensuels
   static int km = 120;
   static int repas = 5;
   static int nuits = 3;
   static int etapes = 2;
 
-  // Profil du compte visiteur connecté
   static String visiteurNom = "David André";
   static String visiteurLogin = "dandre";
   static String visiteurMdp = "secret";
@@ -44,15 +39,13 @@ class GsbData {
     horsForfaitList = [];
   }
 
-  // Carte grise raccordée au compte (pour le calcul des frais kilométriques)
   static String? carteGriseNom = "carte_grise_peugeot_208.pdf";
   static String? carteGriseData;
   static String carteGriseVehicule = "Peugeot 208 - 4CV Essence";
   static String carteGriseImmat = "AB-123-CD";
-  static double baremeKm = 0.52; // Taux fiscal 4CV
+  static double baremeKm = 0.52;
   static String carteGriseDate = "14/10/2026";
 
-  // Liste des frais hors forfait (avec pièces jointes factures/reçus)
   static List<Map<String, dynamic>> horsForfaitList = [
     {
       'id': 1,
@@ -102,9 +95,6 @@ class GsbApp extends StatelessWidget {
   }
 }
 
-// -------------------------------------------------------------
-// 0. ÉCRAN DE CONNEXION (RÉSERVÉ AUX VISITEURS MÉDICAUX - SUPABASE)
-// -------------------------------------------------------------
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -141,7 +131,6 @@ class _LoginScreenState extends State<LoginScreen> {
         settings: const ConnectionSettings(sslMode: SslMode.require),
       );
 
-      // On vérifie UNIQUEMENT dans la table visiteur (comptables et admins utilisent uniquement la version PC)
       final authResult = await conn.execute(
         Sql.named("SELECT id, nom, prenom, id_vehicule, carte_grise_url, COALESCE(statut, 'Actif') FROM visiteur WHERE login = @login AND mdp = @mdp"),
         parameters: {'login': login, 'mdp': mdp},
@@ -162,7 +151,8 @@ class _LoginScreenState extends State<LoginScreen> {
       final String idVisiteur = (row[0] as String).trim();
       final String nomComplet = "${row[2]} ${row[1]}";
       final int? idVehicule = row[3] as int?;
-      final String? carteGrise = row[4] as String?;
+      final String? rawCg = row[4] as String?;
+      final String? carteGrise = (rawCg != null && rawCg.trim().isNotEmpty) ? rawCg.trim() : null;
 
       GsbData.reset();
       GsbData.visiteurId = idVisiteur;
@@ -171,7 +161,6 @@ class _LoginScreenState extends State<LoginScreen> {
       GsbData.visiteurMdp = mdp;
       GsbData.carteGriseNom = carteGrise;
 
-      // Récupération du véhicule associé
       if (idVehicule != null) {
         final vehResult = await conn.execute(
           Sql.named('SELECT carburant, puissance, montant_km FROM vehicule WHERE id = @id'),
@@ -184,7 +173,6 @@ class _LoginScreenState extends State<LoginScreen> {
         }
       }
 
-      // Chargement de l'état de la fiche et des frais du mois en cours depuis Supabase
       final now = DateTime.now();
       final String mois = "${now.year}${now.month.toString().padLeft(2, '0')}";
 
@@ -323,9 +311,6 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
-// -------------------------------------------------------------
-// 1. MENU PRINCIPAL AVEC BANDEAU PROFIL / CARTE GRISE
-// -------------------------------------------------------------
 class MainMenuScreen extends StatefulWidget {
   const MainMenuScreen({super.key});
 
@@ -379,7 +364,6 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           child: Column(
             children: [
-              // BANDEAU COMPTE VISITEUR & VÉHICULE (ACCÈS CARTE GRISE À PART)
               Card(
                 color: const Color(0xFF1B2430),
                 shape: RoundedRectangleBorder(
@@ -390,7 +374,7 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                   borderRadius: BorderRadius.circular(12),
                   onTap: () async {
                     await Navigator.push(context, MaterialPageRoute(builder: (_) => const CarteGriseScreen()));
-                    setState(() {}); // Rafraîchir l'affichage au retour
+                    setState(() {});
                   },
                   child: Padding(
                     padding: const EdgeInsets.all(12),
@@ -433,7 +417,6 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
 
               const SizedBox(height: 10),
 
-              // GRILLE OFFICIELLE DU SUJET BTS (6 CARTES)
               Expanded(
                 child: GridView.count(
                   crossAxisCount: 2,
@@ -444,7 +427,10 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                     _MenuButton(
                       icon: Icons.directions_car,
                       label: 'Frais Km',
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const KmScreen())),
+                      onTap: () async {
+                        await Navigator.push(context, MaterialPageRoute(builder: (_) => const KmScreen()));
+                        setState(() {});
+                      },
                     ),
                     _MenuButton(
                       icon: Icons.restaurant,
@@ -477,7 +463,6 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
 
               const SizedBox(height: 8),
 
-              // BOUTON SYNCHRONISATION SUPABASE
               SizedBox(
                 width: double.infinity,
                 height: 52,
@@ -529,9 +514,6 @@ class _MenuButton extends StatelessWidget {
   }
 }
 
-// -------------------------------------------------------------
-// SÉLECTEUR DE MOIS / DATE RÉUTILISABLE
-// -------------------------------------------------------------
 class MonthYearPickerWidget extends StatefulWidget {
   final bool showDay;
   const MonthYearPickerWidget({super.key, this.showDay = false});
@@ -542,7 +524,7 @@ class MonthYearPickerWidget extends StatefulWidget {
 
 class _MonthYearPickerWidgetState extends State<MonthYearPickerWidget> {
   int day = 18;
-  int monthIndex = 10; // Novembre
+  int monthIndex = 10;
   int year = 2026;
   final List<String> months = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sept', 'Oct', 'Nov', 'Déc'];
 
@@ -594,9 +576,6 @@ class _MonthYearPickerWidgetState extends State<MonthYearPickerWidget> {
   }
 }
 
-// -------------------------------------------------------------
-// SÉLECTEUR DE FICHIER RÉEL (PDF / JPG / PNG) SUR LE TÉLÉPHONE
-// -------------------------------------------------------------
 Future<Map<String, String>?> pickRealDocument(BuildContext context) async {
   try {
     final files = await FilePicker.pickFiles(
@@ -630,9 +609,6 @@ Future<Map<String, String>?> pickRealDocument(BuildContext context) async {
   }
 }
 
-// -------------------------------------------------------------
-// 2. ÉCRAN DÉDIÉ : CARTE GRISE DU COMPTE VISITEUR (À PART)
-// -------------------------------------------------------------
 class CarteGriseScreen extends StatefulWidget {
   const CarteGriseScreen({super.key});
 
@@ -758,7 +734,6 @@ class _CarteGriseScreenState extends State<CarteGriseScreen> {
             ),
             const SizedBox(height: 25),
 
-            // DÉTAILS DU COMPTE & VÉHICULE EN BDD
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -783,7 +758,6 @@ class _CarteGriseScreenState extends State<CarteGriseScreen> {
 
             const SizedBox(height: 25),
 
-            // DOCUMENT CARTE GRISE TÉLÉVERSÉ
             const Text(
               "Document justificatif (Carte Grise) :",
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
@@ -901,9 +875,6 @@ class _CarteGriseScreenState extends State<CarteGriseScreen> {
   }
 }
 
-// -------------------------------------------------------------
-// 3. ÉCRAN FRAIS KILOMÉTRIQUES (LIÉ AU BARÈME FISCAL DE LA CARTE GRISE)
-// -------------------------------------------------------------
 class KmScreen extends StatefulWidget {
   const KmScreen({super.key});
 
@@ -916,7 +887,7 @@ class _KmScreenState extends State<KmScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bool aCarteGrise = GsbData.carteGriseNom != null;
+    final bool aCarteGrise = GsbData.carteGriseNom != null && GsbData.carteGriseNom!.trim().isNotEmpty;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Frais Kilométriques')),
@@ -925,35 +896,37 @@ class _KmScreenState extends State<KmScreen> {
         child: Column(
           children: [
             if (!aCarteGrise) ...[
+              const SizedBox(height: 30),
               Container(
-                padding: const EdgeInsets.all(14),
-                margin: const EdgeInsets.only(bottom: 18),
+                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
                   color: const Color(0xFF2D1E12),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.orangeAccent),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.orangeAccent, width: 1.5),
                 ),
                 child: Column(
                   children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.warning_amber, color: Colors.orangeAccent),
-                        SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            "Carte grise requise : vous devez téléverser votre carte grise pour déclarer des frais kilométriques.",
-                            style: TextStyle(fontSize: 13, color: Colors.white),
-                          ),
-                        ),
-                      ],
+                    const Icon(Icons.lock_outline, size: 55, color: Colors.orangeAccent),
+                    const SizedBox(height: 14),
+                    const Text(
+                      "Frais kilométriques désactivés",
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.orangeAccent),
+                      textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 10),
+                    const Text(
+                      "Vous devez obligatoirement téléverser votre carte grise avant de pouvoir déclarer des frais kilométriques.",
+                      style: TextStyle(fontSize: 14, color: Colors.white70),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 20),
                     SizedBox(
                       width: double.infinity,
+                      height: 48,
                       child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregroundColor: Colors.white),
                         icon: const Icon(Icons.upload_file),
-                        label: const Text('Téléverser ma carte grise'),
+                        label: const Text('Téléverser ma carte grise', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                         onPressed: () async {
                           await Navigator.push(context, MaterialPageRoute(builder: (_) => const CarteGriseScreen()));
                           setState(() {});
@@ -963,99 +936,90 @@ class _KmScreenState extends State<KmScreen> {
                   ],
                 ),
               ),
-            ],
-            const Icon(Icons.directions_car, size: 60, color: Color(0xFF0055A5)),
-            const SizedBox(height: 15),
-            const MonthYearPickerWidget(),
-            const SizedBox(height: 25),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Text('Km', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                const SizedBox(width: 18),
-                Container(
-                  width: 130,
-                  height: 50,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF2A2A2A),
-                    border: Border.all(color: Colors.white38),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  // CHAMP SÉCURISÉ : LECTURE SEULE (PAS DE CLAVIER)
-                  child: Text(
-                    '$quantite',
-                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.amberAccent),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [1, 10, 100].map((pas) {
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green.shade800,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(74, 42),
+            ] else ...[
+              const Icon(Icons.directions_car, size: 60, color: Color(0xFF0055A5)),
+              const SizedBox(height: 15),
+              const MonthYearPickerWidget(),
+              const SizedBox(height: 25),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text('Km', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                  const SizedBox(width: 18),
+                  Container(
+                    width: 130,
+                    height: 50,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2A2A2A),
+                      border: Border.all(color: Colors.white38),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    onPressed: () => setState(() => quantite += pas),
-                    child: Text('+$pas', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [1, 10, 100].map((pas) {
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.red.shade800,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(74, 42),
+                    child: Text(
+                      '$quantite',
+                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.amberAccent),
                     ),
-                    onPressed: () {
-                      if (quantite >= pas) setState(() => quantite -= pas);
-                    },
-                    child: Text('-$pas', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF0055A5),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                onPressed: () {
-                  if (GsbData.carteGriseNom == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Impossible : veuillez d\'abord téléverser votre carte grise.'),
-                        backgroundColor: Colors.redAccent,
-                      ),
-                    );
-                    return;
-                  }
-                  GsbData.km = quantite;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Quantité de kilomètres enregistrée !'), backgroundColor: Colors.green),
-                  );
-                },
-                child: const Text('Valider les Km', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ],
               ),
-            ),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [1, 10, 100].map((pas) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green.shade800,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(74, 42),
+                      ),
+                      onPressed: () => setState(() => quantite += pas),
+                      child: Text('+$pas', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [1, 10, 100].map((pas) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.red.shade800,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(74, 42),
+                      ),
+                      onPressed: () {
+                        if (quantite >= pas) setState(() => quantite -= pas);
+                      },
+                      child: Text('-$pas', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF0055A5),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: () {
+                    GsbData.km = quantite;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Quantité de kilomètres enregistrée !'), backgroundColor: Colors.green),
+                    );
+                  },
+                  child: const Text('Valider les Km', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -1063,9 +1027,6 @@ class _KmScreenState extends State<KmScreen> {
   }
 }
 
-// -------------------------------------------------------------
-// 4. ÉCRAN REPAS RESTAURANT
-// -------------------------------------------------------------
 class RepasScreen extends StatefulWidget {
   const RepasScreen({super.key});
 
@@ -1097,9 +1058,6 @@ class _RepasScreenState extends State<RepasScreen> {
   }
 }
 
-// -------------------------------------------------------------
-// 5. ÉCRAN NUITÉES HÔTEL
-// -------------------------------------------------------------
 class NuitScreen extends StatefulWidget {
   const NuitScreen({super.key});
 
@@ -1131,9 +1089,6 @@ class _NuitScreenState extends State<NuitScreen> {
   }
 }
 
-// -------------------------------------------------------------
-// 6. ÉCRAN SOIRÉES ÉTAPE
-// -------------------------------------------------------------
 class EtapeScreen extends StatefulWidget {
   const EtapeScreen({super.key});
 
@@ -1229,9 +1184,6 @@ Widget _buildForfaitScaffold({
   );
 }
 
-// -------------------------------------------------------------
-// 7. ÉCRAN SAISIE FRAIS HORS FORFAIT AVEC PIÈCE JOINTE PROPRE
-// -------------------------------------------------------------
 class HorsForfaitSaisieScreen extends StatefulWidget {
   const HorsForfaitSaisieScreen({super.key});
 
@@ -1292,7 +1244,6 @@ class _HorsForfaitSaisieScreenState extends State<HorsForfaitSaisieScreen> {
 
             const SizedBox(height: 20),
 
-            // ZONE PIÈCE JOINTE DU FRAIS HORS FORFAIT
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -1307,7 +1258,7 @@ class _HorsForfaitSaisieScreenState extends State<HorsForfaitSaisieScreen> {
                     children: [
                       Icon(Icons.attach_file, color: Color(0xFF29B6F6), size: 20),
                       SizedBox(width: 8),
-                      Text("Pièce Justificative (Facture / Reçu)", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                      Text("Pièce Justificative (Obligatoire)", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -1378,9 +1329,15 @@ class _HorsForfaitSaisieScreenState extends State<HorsForfaitSaisieScreen> {
                 onPressed: () {
                   final double? montant = double.tryParse(montantCtrl.text.replaceAll(',', '.'));
                   final String libelle = libelleCtrl.text.trim();
-                  if (montant == null || libelle.isEmpty) {
+                  if (montant == null || montant <= 0 || libelle.isEmpty) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Veuillez saisir un montant et un libellé valides.'), backgroundColor: Colors.red),
+                      const SnackBar(content: Text('Veuillez saisir un montant supérieur à 0 et un libellé valides.'), backgroundColor: Colors.red),
+                    );
+                    return;
+                  }
+                  if (justificatifNom == null || justificatifNom!.trim().isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Veuillez joindre un justificatif obligatoire.'), backgroundColor: Colors.red),
                     );
                     return;
                   }
@@ -1412,9 +1369,6 @@ class _HorsForfaitSaisieScreenState extends State<HorsForfaitSaisieScreen> {
   }
 }
 
-// -------------------------------------------------------------
-// 8. ÉCRAN RÉCAPITULATIF HORS FORFAIT AVEC MODIFICATION DE JUSTIFICATIF
-// -------------------------------------------------------------
 class HorsForfaitRecapScreen extends StatefulWidget {
   const HorsForfaitRecapScreen({super.key});
 
@@ -1591,7 +1545,6 @@ class _HorsForfaitRecapScreenState extends State<HorsForfaitRecapScreen> {
         padding: const EdgeInsets.all(18),
         child: Column(
           children: [
-            // SÉLECTEUR DE MOIS CONNECTÉ À SUPABASE
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
               decoration: BoxDecoration(
@@ -1776,9 +1729,6 @@ class _HorsForfaitRecapScreenState extends State<HorsForfaitRecapScreen> {
   }
 }
 
-// -------------------------------------------------------------
-// 9. ÉCRAN DE SYNCHRONISATION DISTANTE VERS SUPABASE
-// -------------------------------------------------------------
 class SyncScreen extends StatefulWidget {
   const SyncScreen({super.key});
 
@@ -1805,7 +1755,6 @@ class _SyncScreenState extends State<SyncScreen> {
     setState(() => isLoading = true);
 
     try {
-      // 1. Connexion directe et réelle à la BDD PostgreSQL Supabase
       final conn = await Connection.open(
         Endpoint(
           host: 'db.vwjbahcpsxetfsmxmqur.supabase.co',
@@ -1816,7 +1765,6 @@ class _SyncScreenState extends State<SyncScreen> {
         settings: const ConnectionSettings(sslMode: SslMode.require),
       );
 
-      // 2. Vérification des identifiants dans la table visiteur
       final authResult = await conn.execute(
         Sql.named('SELECT id, nom, prenom, id_vehicule, carte_grise_url FROM visiteur WHERE login = @login AND mdp = @mdp'),
         parameters: {'login': login, 'mdp': mdp},
@@ -1832,7 +1780,6 @@ class _SyncScreenState extends State<SyncScreen> {
       final String nomComplet = "${rowVisiteur[1]} ${rowVisiteur[2]}";
       final int? idVehicule = rowVisiteur[3] as int?;
 
-      // 3. Récupération du barème fiscal du véhicule déclaré
       if (idVehicule != null) {
         final vehResult = await conn.execute(
           Sql.named('SELECT carburant, puissance, montant_km FROM vehicule WHERE id = @id'),
@@ -1848,7 +1795,6 @@ class _SyncScreenState extends State<SyncScreen> {
         }
       }
 
-      // 4. Mise à jour de la carte grise rattachée au compte visiteur
       if (GsbData.carteGriseNom != null) {
         await conn.execute(
           Sql.named('UPDATE visiteur SET carte_grise_url = @cg, carte_grise_data = COALESCE(@cgdata, carte_grise_data) WHERE id = @id'),
@@ -1856,7 +1802,6 @@ class _SyncScreenState extends State<SyncScreen> {
         );
       }
 
-      // 5. Création ou mise à jour de la fiche de frais du mois en cours
       final now = DateTime.now();
       final String mois = "${now.year}${now.month.toString().padLeft(2, '0')}";
       final int nbJustifs = GsbData.horsForfaitList.where((f) => f['justificatif'] != null).length;
@@ -1874,7 +1819,6 @@ class _SyncScreenState extends State<SyncScreen> {
         },
       );
 
-      // 6. Envoi des 4 catégories de forfaits (KM, REP, NUI, ETP)
       final forfaits = [
         {'id': 'KM ', 'qte': GsbData.km},
         {'id': 'REP', 'qte': GsbData.repas},
@@ -1897,7 +1841,6 @@ class _SyncScreenState extends State<SyncScreen> {
         );
       }
 
-      // 7. Envoi des lignes de frais hors forfait (avec justificatifs)
       await conn.execute(
         Sql.named('DELETE FROM lignefraishorsforfait WHERE idvisiteur = @id AND mois = @mois'),
         parameters: {'id': idVisiteur, 'mois': mois},
